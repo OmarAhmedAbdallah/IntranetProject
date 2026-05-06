@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"D:\\\\Personal\\\\Side Projects\\\\MicanoStore\\\\IntranetProject\" -Directory)",
+      "Bash(Select-Object Name)",
+      "PowerShell(New-Item *)",
+      "Bash(New-Item -ItemType File -Path \"D:\\\\Personal\\\\Side Projects\\\\MicanoStore\\\\IntranetProject\\\\Plans\\\\NewsPlan.md\" -Force)",
+      "Bash(Out-Null)",
+      "Bash(Write-Host \"Created\")",
+      "PowerShell(Get-ChildItem *)"
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+﻿@using IntranetProject.Services
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    Layout = null;
+
+    var images = Model.Value<IEnumerable<MediaWithCrops>>("images");
+    var videoUrl = Model.Value<string>("videoUrl");
+    var videoThumb = Model.Value<MediaWithCrops>("videoThumbnail");
+
+    var hasImages = images?.Any() == true;
+    var hasVideo = !string.IsNullOrEmpty(videoUrl);
+
+    var thumbnail = NewsThumbnailResolver.ResolveThumbnail(images, videoUrl, videoThumb);
+}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>@Model.Name</title>
+</head>
+<body>
+
+<article class="news-article">
+    <h1>@Model.Name</h1>
+    <time datetime="@Model.CreateDate.ToString("yyyy-MM-dd")">
+        @Model.CreateDate.ToString("d MMM yyyy")
+    </time>
+
+    @if (hasImages)
+    {
+        <div class="news-article__gallery">
+            @foreach (var image in images!)
+            {
+                <img src="@image.Url()" alt="@Model.Name" class="news-article__image" />
+            }
+        </div>
+    }
+    else if (hasVideo)
+    {
+        <div class="news-article__video">
+            <iframe src="@videoUrl"
+                    allowfullscreen
+                    title="@Model.Name"
+                    width="100%"
+                    height="480">
+            </iframe>
+
+            @if (videoThumb != null)
+            {
+                <img src="@videoThumb.Url()" alt="Video thumbnail for @Model.Name" class="news-article__video-thumb" />
+            }
+        </div>
+    }
+</article>
+
+</body>
+</html>

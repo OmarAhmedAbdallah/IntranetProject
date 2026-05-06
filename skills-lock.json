@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "umbraco-unit-testing": {
+      "source": "umbraco/umbraco-cms-backoffice-skills",
+      "sourceType": "github",
+      "skillPath": "plugins/umbraco-testing-skills/skills/umbraco-unit-testing/SKILL.md",
+      "computedHash": "43810bd8cba364b2814fdf0cfcac09e18cbf175615140768f6a632708e3ee56c"
+    }
+  }
+}
