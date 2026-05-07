@@ -3,9 +3,9 @@
 @{
     Layout = null;
 
-    var images = Model.Value<IEnumerable<MediaWithCrops>>("images");
-    var videoUrl = Model.Value<string>("videoUrl");
-    var videoThumb = Model.Value<MediaWithCrops>("videoThumbnail");
+    var images     = Model.Value<IEnumerable<IPublishedContent>>("images");
+    var videoUrl   = Model.Value<string>("videoUrl");
+    var videoThumb = Model.Value<IPublishedContent>("videoThumbnail");
 
     var hasImages = images?.Any() == true;
     var hasVideo = !string.IsNullOrEmpty(videoUrl);

@@ -73,11 +73,11 @@ public class NewsTestModeSeedService : IHostedService
                 sp.GetRequiredService<PropertyEditorCollection>(),
                 sp.GetRequiredService<IConfigurationEditorJsonSerializer>());
 
-            EnsureDocumentTypes(
+            await EnsureDocumentTypesAsync(
                 sp.GetRequiredService<IContentTypeService>(),
                 sp.GetRequiredService<IDataTypeService>(),
                 sp.GetRequiredService<IShortStringHelper>(),
-                sp.GetRequiredService<IFileService>());
+                sp.GetRequiredService<ITemplateService>());
 
             EnsureSampleContent(sp.GetRequiredService<IContentService>());
 
@@ -100,12 +100,13 @@ public class NewsTestModeSeedService : IHostedService
         PropertyEditorCollection propertyEditors,
         IConfigurationEditorJsonSerializer configSerializer)
     {
+        // No "filter" key — in Umbraco 14+ it expects GUIDs, not aliases. Omit to allow all media.
         EnsureDataType("News - Article Images",
-            new Dictionary<string, object?> { ["multiple"] = true,  ["filter"] = "Image" },
+            new Dictionary<string, object?> { ["multiple"] = true },
             dataTypeService, propertyEditors, configSerializer);
 
         EnsureDataType("News - Video Thumbnail",
-            new Dictionary<string, object?> { ["multiple"] = false, ["filter"] = "Image" },
+            new Dictionary<string, object?> { ["multiple"] = false },
             dataTypeService, propertyEditors, configSerializer);
     }
 
@@ -119,12 +120,24 @@ public class NewsTestModeSeedService : IHostedService
         var existing = dataTypeService.GetDataType(name);
         if (existing is not null)
         {
-            // Fix data types created by a previous run that are missing EditorUiAlias
+            bool needsSave = false;
+
             if (string.IsNullOrEmpty(existing.EditorUiAlias))
             {
                 existing.EditorUiAlias = MediaPickerUiAlias;
-                dataTypeService.Save(existing);
+                needsSave = true;
             }
+
+            // Remove stale "filter" key that triggers "chosen media type is invalid"
+            if (existing.ConfigurationData?.ContainsKey("filter") == true)
+            {
+                existing.ConfigurationData = config;
+                needsSave = true;
+            }
+
+            if (needsSave)
+                dataTypeService.Save(existing);
+
             return;
         }
 
@@ -140,106 +153,116 @@ public class NewsTestModeSeedService : IHostedService
 
     // ── Templates ─────────────────────────────────────────────────────────────
 
-    private static ITemplate? EnsureTemplate(
+    // IFileService no longer handles templates in Umbraco 14+; use ITemplateService instead.
+    private static async Task<ITemplate?> EnsureTemplateAsync(
         string alias,
         string name,
-        IShortStringHelper shortStringHelper,
-        IFileService fileService)
+        ITemplateService templateService)
     {
-        var existing = fileService.GetTemplate(alias);
+        var existing = await templateService.GetAsync(alias);
         if (existing is not null)
             return existing;
 
-        var template = new Template(shortStringHelper, name, alias);
-        fileService.SaveTemplate(template);
-        return fileService.GetTemplate(alias);
+        var result = await templateService.CreateAsync(name, alias, string.Empty, Constants.Security.SuperUserKey);
+        return result.Success ? await templateService.GetAsync(alias) : null;
     }
 
     // ── Document Types ────────────────────────────────────────────────────────
 
-    private static void EnsureDocumentTypes(
+    private static async Task EnsureDocumentTypesAsync(
         IContentTypeService contentTypeService,
         IDataTypeService dataTypeService,
         IShortStringHelper shortStringHelper,
-        IFileService fileService)
+        ITemplateService templateService)
     {
-        var newsListTemplate    = EnsureTemplate("NewsList",     "News List",     shortStringHelper, fileService);
-        var newsArticleTemplate = EnsureTemplate("NewsArticle",  "News Article",  shortStringHelper, fileService);
+        var newsListTemplate    = await EnsureTemplateAsync("NewsList",    "News List",    templateService);
+        var newsArticleTemplate = await EnsureTemplateAsync("NewsArticle", "News Article", templateService);
 
-        if (contentTypeService.Get("newsRoot") is null)
+        // ── News Root ──
+        var newsRoot = contentTypeService.Get("newsRoot");
+        bool newsRootIsNew = newsRoot is null;
+        newsRoot ??= new ContentType(shortStringHelper, -1)
         {
-            var newsRoot = new ContentType(shortStringHelper, -1)
-            {
-                Alias         = "newsRoot",
-                Name          = "News Root",
-                Icon          = "icon-folder color-blue",
-                AllowedAsRoot = true
-            };
+            Alias         = "newsRoot",
+            Name          = "News Root",
+            Icon          = "icon-folder color-blue",
+            AllowedAsRoot = true
+        };
 
-            if (newsListTemplate is not null)
-            {
-                newsRoot.AllowedTemplates = [newsListTemplate];
-                newsRoot.SetDefaultTemplate(newsListTemplate);
-            }
-
+        // Assign template if missing (handles both new and previously-saved-without-template)
+        if (newsListTemplate is not null && newsRoot.DefaultTemplate is null)
+        {
+            newsRoot.AllowedTemplates = [newsListTemplate];
+            newsRoot.SetDefaultTemplate(newsListTemplate);
+            contentTypeService.Save(newsRoot);
+        }
+        else if (newsRootIsNew)
+        {
             contentTypeService.Save(newsRoot);
         }
 
-        if (contentTypeService.Get("newsArticle") is not null)
-            return;
-
-        var imagesDataType     = dataTypeService.GetDataType("News - Article Images")!;
-        var videoThumbDataType = dataTypeService.GetDataType("News - Video Thumbnail")!;
-        var textboxDataType    = dataTypeService.GetDataType("Textstring")!;
-
-        var newsArticle = new ContentType(shortStringHelper, -1)
+        // ── News Article ──
+        var newsArticle = contentTypeService.Get("newsArticle");
+        bool newsArticleIsNew = newsArticle is null;
+        newsArticle ??= new ContentType(shortStringHelper, -1)
         {
             Alias = "newsArticle",
             Name  = "News Article",
             Icon  = "icon-newspaper color-blue"
         };
 
-        if (newsArticleTemplate is not null)
+        if (newsArticleTemplate is not null && newsArticle.DefaultTemplate is null)
         {
             newsArticle.AllowedTemplates = [newsArticleTemplate];
             newsArticle.SetDefaultTemplate(newsArticleTemplate);
         }
 
-        var mediaTab = new PropertyGroup(true)
+        if (newsArticleIsNew)
         {
-            Name      = "Media",
-            Alias     = "media",
-            Type      = PropertyGroupType.Tab,
-            SortOrder = 10
-        };
+            var imagesDataType     = dataTypeService.GetDataType("News - Article Images")!;
+            var videoThumbDataType = dataTypeService.GetDataType("News - Video Thumbnail")!;
+            var textboxDataType    = dataTypeService.GetDataType("Textstring")!;
 
-        mediaTab.PropertyTypes!.Add(new PropertyType(shortStringHelper, imagesDataType)
-        {
-            Alias     = "images",
-            Name      = "Images",
-            SortOrder = 10
-        });
-        mediaTab.PropertyTypes.Add(new PropertyType(shortStringHelper, textboxDataType)
-        {
-            Alias       = "videoUrl",
-            Name        = "Video URL",
-            Description = "Enter YouTube or Vimeo URL for video articles.",
-            SortOrder   = 20
-        });
-        mediaTab.PropertyTypes.Add(new PropertyType(shortStringHelper, videoThumbDataType)
-        {
-            Alias       = "videoThumbnail",
-            Name        = "Video Thumbnail",
-            Description = "Required when a Video URL is provided. Leave empty for image-only articles.",
-            SortOrder   = 30
-        });
+            var mediaTab = new PropertyGroup(true)
+            {
+                Name      = "Media",
+                Alias     = "media",
+                Type      = PropertyGroupType.Tab,
+                SortOrder = 10
+            };
 
-        newsArticle.PropertyGroups.Add(mediaTab);
-        contentTypeService.Save(newsArticle);
+            mediaTab.PropertyTypes!.Add(new PropertyType(shortStringHelper, imagesDataType)
+            {
+                Alias     = "images",
+                Name      = "Images",
+                SortOrder = 10
+            });
+            mediaTab.PropertyTypes.Add(new PropertyType(shortStringHelper, textboxDataType)
+            {
+                Alias       = "videoUrl",
+                Name        = "Video URL",
+                Description = "Enter YouTube or Vimeo URL for video articles.",
+                SortOrder   = 20
+            });
+            mediaTab.PropertyTypes.Add(new PropertyType(shortStringHelper, videoThumbDataType)
+            {
+                Alias       = "videoThumbnail",
+                Name        = "Video Thumbnail",
+                Description = "Required when a Video URL is provided. Leave empty for image-only articles.",
+                SortOrder   = 30
+            });
 
-        var newsRootType = contentTypeService.Get("newsRoot")!;
-        newsRootType.AllowedContentTypes = [new ContentTypeSort(newsArticle.Key, 0, newsArticle.Alias)];
-        contentTypeService.Save(newsRootType);
+            newsArticle.PropertyGroups.Add(mediaTab);
+            contentTypeService.Save(newsArticle);
+
+            var newsRootType = contentTypeService.Get("newsRoot")!;
+            newsRootType.AllowedContentTypes = [new ContentTypeSort(newsArticle.Key, 0, newsArticle.Alias)];
+            contentTypeService.Save(newsRootType);
+        }
+        else if (newsArticleTemplate is not null && newsArticle.DefaultTemplate is null)
+        {
+            contentTypeService.Save(newsArticle);
+        }
     }
 
     // ── Sample Content ────────────────────────────────────────────────────────

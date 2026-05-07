@@ -20,9 +20,9 @@
 
     @foreach (var article in articles)
     {
-        var images = article.Value<IEnumerable<MediaWithCrops>>("images");
-        var videoUrl = article.Value<string>("videoUrl");
-        var videoThumb = article.Value<MediaWithCrops>("videoThumbnail");
+        var images     = article.Value<IEnumerable<IPublishedContent>>("images");
+        var videoUrl   = article.Value<string>("videoUrl");
+        var videoThumb = article.Value<IPublishedContent>("videoThumbnail");
 
         var thumbnail = NewsThumbnailResolver.ResolveThumbnail(images, videoUrl, videoThumb);
 
